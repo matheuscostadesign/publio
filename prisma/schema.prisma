@@ -1,0 +1,258 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Platform {
+  LINKEDIN
+  INSTAGRAM
+  YOUTUBE
+  TIKTOK
+  PINTEREST
+  BLOG
+  GITHUB
+  X
+}
+
+enum SocialAccountStatus {
+  CONNECTED
+  EXPIRED
+  REVOKED
+  ERROR
+}
+
+enum ContentSourceType {
+  X_POST
+  ARTICLE
+  MANUAL_TEXT
+  OTHER
+}
+
+enum JobStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+}
+
+enum ContentStatus {
+  DRAFT
+  READY
+  PUBLISHED
+  ARCHIVED
+}
+
+enum PublicationStatus {
+  DRAFT
+  SCHEDULED
+  PUBLISHING
+  PUBLISHED
+  FAILED
+}
+
+model User {
+  id                String             @id @default(cuid())
+  name              String
+  email             String             @unique
+  emailVerified     Boolean            @default(false)
+  image             String?
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+  sessions          Session[]
+  accounts          Account[]
+  socialAccounts    SocialAccount[]
+  contentSources    ContentSource[]
+  contentJobs       ContentJob[]
+  generatedContents GeneratedContent[]
+  publications      Publication[]
+  settings          UserSettings?
+
+  @@map("user")
+}
+
+model Session {
+  id        String   @id
+  expiresAt DateTime
+  token     String   @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  ipAddress String?
+  userAgent String?
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("session")
+}
+
+model Account {
+  id                    String    @id
+  accountId             String
+  providerId            String
+  userId                String
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accessToken           String?
+  refreshToken          String?
+  idToken               String?
+  accessTokenExpiresAt  DateTime?
+  refreshTokenExpiresAt DateTime?
+  scope                 String?
+  password              String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  @@index([userId])
+  @@map("account")
+}
+
+model Verification {
+  id         String   @id
+  identifier String
+  value      String
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @default(now()) @updatedAt
+
+  @@index([identifier])
+  @@map("verification")
+}
+
+model SocialAccount {
+  id                    String              @id @default(cuid())
+  userId                String
+  user                  User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  platform              Platform
+  platformUserId        String
+  accountName           String
+  accessTokenEncrypted  String
+  refreshTokenEncrypted String?
+  tokenExpiresAt        DateTime?
+  scopes                String[]
+  status                SocialAccountStatus @default(CONNECTED)
+  createdAt             DateTime            @default(now())
+  updatedAt             DateTime            @updatedAt
+  publications          Publication[]
+
+  @@unique([userId, platform, platformUserId])
+  @@index([userId, platform])
+  @@map("social_account")
+}
+
+model ContentSource {
+  id                String             @id @default(cuid())
+  userId            String
+  user              User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sourceType        ContentSourceType
+  sourceUrl         String?
+  originalText      String?
+  extractedText     String?
+  analysisJson      Json?
+  metadata          Json?
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+  jobs              ContentJob[]
+  generatedContents GeneratedContent[]
+
+  @@index([userId, createdAt])
+  @@map("content_source")
+}
+
+model ContentJob {
+  id           String        @id @default(cuid())
+  userId       String
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sourceId     String
+  source       ContentSource @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+  status       JobStatus     @default(PENDING)
+  errorMessage String?
+  createdAt    DateTime      @default(now())
+  completedAt  DateTime?
+
+  @@index([userId, createdAt])
+  @@index([sourceId])
+  @@map("content_job")
+}
+
+model GeneratedContent {
+  id           String        @id @default(cuid())
+  userId       String
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sourceId     String
+  source       ContentSource @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+  platform     Platform
+  title        String?
+  content      String
+  version      Int           @default(1)
+  status       ContentStatus @default(DRAFT)
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+  publications Publication[]
+
+  @@index([userId, platform, createdAt])
+  @@index([sourceId, platform])
+  @@map("generated_content")
+}
+
+model Publication {
+  id                 String           @id @default(cuid())
+  userId             String
+  user               User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  generatedContentId String
+  generatedContent   GeneratedContent @relation(fields: [generatedContentId], references: [id], onDelete: Cascade)
+  socialAccountId    String?
+  socialAccount      SocialAccount?   @relation(fields: [socialAccountId], references: [id], onDelete: SetNull)
+  platform           Platform
+  scheduledAt        DateTime?
+  publishedAt        DateTime?
+  externalPostId     String?
+  status             PublicationStatus @default(DRAFT)
+  errorMessage       String?
+  createdAt          DateTime         @default(now())
+  logs               PublicationLog[]
+
+  @@index([userId, status, createdAt])
+  @@index([generatedContentId])
+  @@map("publication")
+}
+
+model PublicationLog {
+  id            String      @id @default(cuid())
+  publicationId String
+  publication   Publication @relation(fields: [publicationId], references: [id], onDelete: Cascade)
+  event         String
+  details       Json?
+  createdAt     DateTime    @default(now())
+
+  @@index([publicationId, createdAt])
+  @@map("publication_log")
+}
+
+model UserSettings {
+  id              String   @id @default(cuid())
+  userId          String   @unique
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  defaultLanguage String   @default("pt-BR")
+  defaultTone     String   @default("profissional")
+  preferences     Json?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@map("user_settings")
+}
+
+model AIConfiguration {
+  id            String   @id @default(cuid())
+  provider      String
+  model         String
+  configuration Json?
+  status        String   @default("ACTIVE")
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@unique([provider, model])
+  @@map("ai_configuration")
+}
